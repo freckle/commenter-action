@@ -2,8 +2,7 @@ import * as core from '@actions/core'
 import * as github from '@actions/github'
 
 import {getChanges} from './changes.js'
-import {getConfigurations, getCommentBody} from './configuration.js'
-import * as where from './where.js'
+import {getConfigurations, getMatchingComment} from './configuration.js'
 
 type ClientType = ReturnType<typeof github.getOctokit>
 
@@ -19,17 +18,11 @@ export async function run() {
     const configs = await getConfigurations(client, configPath)
     const changes = await getChanges(client)
 
-    let body: string | null = null
-
     for (const [name, config] of Object.entries(configs)) {
-      if (where.matches(changes, config.where)) {
-        body = await getCommentBody(client, bodyFilePrefix, name, config)
-        break // first match wins
-      }
-    }
-
-    if (body) {
-      addComment(client, body)
+      const body = await getMatchingComment(client, bodyFilePrefix, name, config, changes)
+      if (body === undefined) continue
+      if (body) await addComment(client, body)
+      break // first match wins
     }
   } catch (error) {
     // Refine unknown type

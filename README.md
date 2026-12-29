@@ -141,6 +141,34 @@ be changed via `inputs.body-file-prefix`. The complete path, or just the name
 part, can be specified via the `body-file` and `body-file-name` attributes of
 the configuration, respectively.
 
+### Keeping the rule with the comment
+
+To keep a file's matching conditions beside its Markdown, list the comment
+name in `.github/commenter.yml` and omit `where`. You can still set
+`body-file` or `body-file-name` to select a different file.
+
+```yaml
+Frontend:
+```
+
+Start `.github/commenter/Frontend.md` with a YAML block containing the same
+`where` clause you would use in the main configuration.
+
+```markdown
+---
+where:
+  path:
+    matches: "frontend/**/*"
+---
+
+Please check the layout on a small screen.
+```
+
+The action reads these files in configuration order and posts only the
+Markdown after the first matching header. If the main configuration already
+specifies `where`, the action checks that rule before fetching the file and
+uses the entire file as the comment, as before.
+
 ## Development
 
 - **Package manager**: pnpm (Node version pinned in `.nvmrc`)
