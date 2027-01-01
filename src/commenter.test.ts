@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import {describe, expect, it, vi} from 'vitest'
+import * as core from '@actions/core'
 import * as github from '@actions/github'
 import * as fs from 'fs'
 
@@ -195,6 +196,83 @@ describe(run.name, () => {
       issue_number: 123,
       body: 'Some content\n'
     })
+  })
+
+  it('matches YAML front matter and posts only the Markdown, once', async () => {
+    vi.mocked(core.getInput).mockImplementation(name =>
+      name === 'body-file-prefix' ? '.github/commenter/' : '_'
+    )
+    mockGitHubResponseGetContentOnce('Frontend:\nLater:\n')
+    mockGitHubResponseGetContentOnce(
+      '---\nwhere:\n  path:\n    matches: "frontend/**/*"\n---\n\nHello\n\n---\nMore\n'
+    )
+    mockGitHubResponseChangedFiles('frontend/app.ts')
+    mockGitHubResponsePrGet()
+
+    await run()
+
+    expect(reposMock).toHaveBeenCalledTimes(2)
+    expect(reposMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({path: '.github/commenter/Frontend.md'})
+    )
+    expect(createCommentMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({body: 'Hello\n\n---\nMore\n'})
+    )
+  })
+
+  it('continues after a front matter mismatch and honors custom file paths', async () => {
+    vi.mocked(core.getInput).mockReturnValue('comments/')
+    mockGitHubResponseGetContentOnce(
+      'First:\n  body-file: docs/first.md\nSecond:\n  body-file-name: next.md\n'
+    )
+    mockGitHubResponseGetContentOnce(
+      '---\nwhere:\n  path: {matches: "*.ts"}\n  labels: {any: [review]}\n---\nFirst'
+    )
+    mockGitHubResponseGetContentOnce(
+      '---\r\nwhere:\r\n  path: {matches: "*.ts"}\r\n---\r\n    code\r\n'
+    )
+    mockGitHubResponseChangedFiles('app.ts')
+    mockGitHubResponsePrGet({labels: []})
+
+    await run()
+
+    expect(reposMock).toHaveBeenNthCalledWith(2, expect.objectContaining({path: 'docs/first.md'}))
+    expect(reposMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({path: 'comments/next.md'})
+    )
+    expect(createCommentMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({body: '    code\r\n'})
+    )
+  })
+
+  it('does not fetch body files for nonmatching rules in the main configuration', async () => {
+    usingConfigYaml('body_file.yml')
+    mockGitHubResponseChangedFiles('app.ts')
+    mockGitHubResponsePrGet()
+
+    await run()
+
+    expect(reposMock).toHaveBeenCalledTimes(1)
+    expect(createCommentMock).not.toHaveBeenCalled()
+    expect(core.setFailed).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'No header',
+    '---\nwhere: {}\n',
+    '---\ntitle: Hello\n---\nBody',
+    '---\nwhere: [\n---\nBody'
+  ])('fails with the file name for missing or invalid front matter: %s', async content => {
+    mockGitHubResponseGetContentOnce('Frontend: {}')
+    mockGitHubResponseGetContentOnce(content)
+    mockGitHubResponseChangedFiles('app.ts')
+    mockGitHubResponsePrGet()
+
+    await run()
+
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('Frontend.md'))
+    expect(createCommentMock).not.toHaveBeenCalled()
   })
 })
 
